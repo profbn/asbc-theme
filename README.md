@@ -20,9 +20,9 @@ Tema clássico do WordPress para o site TV ASBC, com transmissão ao vivo, publi
 
 ## Transmissão ao vivo
 
-A página inicial usa `front-page.php` e `assets/js/live-player.js`. O player mantém os dois endereços HLS já existentes no tema, alternando para o reserva em caso de erro fatal. Há um botão **Tentar novamente**.
+A página inicial usa `front-page.php` e `assets/js/live-player.js`. O endereço principal e o reserva podem ser alterados no painel **Aparência > Transmissão ASBC**, sem modificar PHP. Os URLs antigos são apenas valores iniciais, que precisam ser substituídos caso não estejam mais transmitindo. O player tenta a fonte reserva em falhas fatais e dispõe do botão **Tentar novamente**. Consulte [o diagnóstico de vídeo](docs/TESTAR-PLAYER.md).
 
-Para alterar os endereços sem editar o tema, um plugin personalizado pode utilizar o filtro `asbc_stream_sources`:
+Opcionalmente, um plugin personalizado também pode substituir os endereços por meio do filtro `asbc_stream_sources`:
 
 ```php
 add_filter( 'asbc_stream_sources', function ( $streams ) {
