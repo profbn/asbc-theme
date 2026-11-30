@@ -16,6 +16,7 @@
         let generation = 0;
         let currentSource = null;
         let stallTimer = null;
+        let reconnectTimer = null;
         let playbackBlocked = false;
         let failureHandled = false;
 
@@ -28,6 +29,25 @@
                 window.clearTimeout(stallTimer);
                 stallTimer = null;
             }
+        }
+
+        function clearReconnectTimer() {
+            if (reconnectTimer !== null) {
+                window.clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+        }
+
+        function scheduleReconnect() {
+            clearReconnectTimer();
+            if (!sources[0].url && !sources[1].url) return;
+            reconnectTimer = window.setTimeout(function () {
+                if (document.hidden) {
+                    scheduleReconnect();
+                    return;
+                }
+                loadSource(sources[0].url ? sources[0] : sources[1]);
+            }, 30000);
         }
 
         function destroyPlayer() {
@@ -69,7 +89,8 @@
             }
 
             destroyPlayer();
-            setStatus(reason + '. Transmissão indisponível. Clique em "Tentar novamente".');
+            setStatus(reason + '. Sinal temporariamente indisponível. Nova tentativa em 30 s ou clique em "Tentar novamente".');
+            scheduleReconnect();
         }
 
         function watchForStall(session) {
@@ -112,6 +133,7 @@
 
         function loadSource(source) {
             const session = ++generation;
+            clearReconnectTimer();
             currentSource = source;
             failureHandled = false;
             playbackBlocked = false;
@@ -208,6 +230,7 @@
         });
 
         window.addEventListener('pagehide', function () {
+            clearReconnectTimer();
             generation++;
             destroyPlayer();
         });
