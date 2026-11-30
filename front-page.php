@@ -4,10 +4,7 @@
  */
 get_header();
 
-$asbc_streams = apply_filters( 'asbc_stream_sources', array(
-    'primary' => 'https://asbc.bntv.com.br/8d385a50-c5f0-4ddd-8f33-e35e1febbece.m3u8',
-    'backup'  => 'https://asbc.bntv.com.br/memfs/5986a150-9125-4035-9266-77e8fa3ef60b.m3u8',
-) );
+$asbc_streams = apply_filters( 'asbc_stream_sources', asbc_stream_settings() );
 ?>
 
 <main id="conteudo-principal" class="container asbc-front-page">
@@ -26,6 +23,13 @@ $asbc_streams = apply_filters( 'asbc_stream_sources', array(
             <p id="asbc-player-status" role="status" aria-live="polite">Carregando transmissão...</p>
             <button id="asbc-player-retry" class="btn-read-more" type="button">Tentar novamente</button>
         </div>
+        <?php if ( current_user_can( 'manage_options' ) ) : ?>
+            <p class="asbc-stream-admin-hint">
+                <a href="<?php echo esc_url( admin_url( 'themes.php?page=asbc-stream-settings' ) ); ?>">
+                    <?php esc_html_e( 'Administrador: configurar o endereço da transmissão', 'asbc-theme' ); ?>
+                </a>
+            </p>
+        <?php endif; ?>
     </section>
 
     <?php if ( is_page() && have_posts() ) : ?>
