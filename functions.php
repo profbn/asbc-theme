@@ -175,91 +175,45 @@ function asbc_stream_settings() {
     return wp_parse_args( $stored, asbc_stream_defaults() );
 }
 
-function asbc_sanitize_stream_settings( $input ) {
-    $current = asbc_stream_settings();
-    $result  = array();
+/**
+ * Validação para rascunho e publicação.
+ * O teste de mídia acontece apenas no navegador do administrador,
+ * sem que o WordPress busque URLs arbitrárias pelo servidor.
+ */
+function asbc_validate_stream_settings( $input ) {
     if ( ! is_array( $input ) ) {
-        return $current;
+        return new WP_Error( 'asbc_missing_input', __( 'Informe os endereços da transmissão.', 'asbc-theme' ) );
     }
 
+    $result = array();
     foreach ( array( 'primary', 'backup' ) as $key ) {
         $raw = isset( $input[ $key ] ) && is_string( $input[ $key ] )
             ? trim( $input[ $key ] ) : '';
+
         if ( '' === $raw ) {
             $result[ $key ] = '';
             continue;
         }
-        $parts = wp_parse_url( $raw );
-        $scheme = isset( $parts['scheme'] ) ? strtolower( $parts['scheme'] ) : '';
-        if ( ! is_array( $parts ) || ! in_array( $scheme, array( 'http', 'https' ), true )
-            || empty( $parts['host'] ) || isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
-            add_settings_error(
-                'asbc_stream_settings',
-                'asbc_invalid_' . $key,
-                __( 'Endereço de transmissão inválido. Use uma URL HTTP/HTTPS sem usuário e senha.', 'asbc-theme' ),
-                'error'
-            );
-            $result[ $key ] = $current[ $key ];
-            continue;
+
+        if ( strlen( $raw ) > 2048 || preg_match( '/[\x00-\x20\x7F]/', $raw ) ) {
+            return new WP_Error( 'asbc_invalid_length', __( 'O endereço deve ter até 2048 caracteres, sem espaços nem caracteres de controle.', 'asbc-theme' ) );
         }
+
+        $parts  = wp_parse_url( $raw );
+        $scheme = is_array( $parts ) && isset( $parts['scheme'] )
+            ? strtolower( $parts['scheme'] ) : '';
+
+        if ( ! is_array( $parts )
+            || ! in_array( $scheme, array( 'http', 'https' ), true )
+            || empty( $parts['host'] )
+            || isset( $parts['user'] )
+            || isset( $parts['pass'] ) ) {
+            return new WP_Error( 'asbc_invalid_url', __( 'Informe um endereço HTTP/HTTPS válido, sem usuário ou senha na URL.', 'asbc-theme' ) );
+        }
+
         $result[ $key ] = esc_url_raw( $raw, array( 'http', 'https' ) );
     }
-
     return $result;
-}
-
-function asbc_register_stream_settings() {
-    register_setting(
-        'asbc_stream_group',
-        'asbc_stream_settings',
-        array(
-            'type'              => 'array',
-            'sanitize_callback' => 'asbc_sanitize_stream_settings',
-            'default'           => asbc_stream_defaults(),
-        )
-    );
-
-    add_settings_section(
-        'asbc_stream_section',
-        __( 'Fontes públicas HLS', 'asbc-theme' ),
-        function () {
-            echo '<p>' . esc_html__( 'Informe os endereços .m3u8 que os visitantes conseguem abrir pela internet. Use HTTPS se o site utiliza HTTPS.', 'asbc-theme' ) . '</p>';
-        },
-        'asbc-stream-settings'
-    );
-
-    add_settings_field(
-        'asbc_stream_primary',
-        __( 'Transmissão principal', 'asbc-theme' ),
-        'asbc_stream_field',
-        'asbc-stream-settings',
-        'asbc_stream_section',
-        array( 'key' => 'primary' )
-    );
-
-    add_settings_field(
-        'asbc_stream_backup',
-        __( 'Transmissão reserva', 'asbc-theme' ),
-        'asbc_stream_field',
-        'asbc-stream-settings',
-        'asbc_stream_section',
-        array( 'key' => 'backup' )
-    );
-}
-add_action( 'admin_init', 'asbc_register_stream_settings' );
-
-function asbc_stream_field( $args ) {
-    $key      = $args['key'];
-    $settings = asbc_stream_settings();
-    $value    = isset( $settings[ $key ] ) ? $settings[ $key ] : '';
-    printf(
-        '<input type="url" class="regular-text code" style="width:100%%;max-width:760px" name="asbc_stream_settings[%1$s]" id="asbc_stream_%1$s" value="%2$s" placeholder="https://cdn.exemplo.com/live/canal/master.m3u8" autocomplete="off" />',
-        esc_attr( $key ),
-        esc_attr( $value )
-    );
-    if ( 'backup' === $key ) {
-        echo '<p class="description">' . esc_html__( 'Opcional: deixe vazio para desativar a troca automática de fonte.', 'asbc-theme' ) . '</p>';
-    }
 }
 
 function asbc_stream_admin_menu() {
@@ -273,23 +227,175 @@ function asbc_stream_admin_menu() {
 }
 add_action( 'admin_menu', 'asbc_stream_admin_menu' );
 
+/**
+ * O JavaScript da prévia só é carregado para quem pode administrar o tema
+ * e apenas na página da transmissão.
+ */
+function asbc_stream_admin_assets( $hook ) {
+    if ( 'appearance_page_asbc-stream-settings' !== $hook || ! current_user_can( 'manage_options' ) ) {
+        return;
+    }
+
+    wp_enqueue_script(
+        'asbc-hls-admin',
+        'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js',
+        array(),
+        null,
+        true
+    );
+
+    $path = get_theme_file_path( 'assets/js/admin-hls-preview.js' );
+    wp_enqueue_script(
+        'asbc-hls-preview',
+        get_theme_file_uri( 'assets/js/admin-hls-preview.js' ),
+        array( 'asbc-hls-admin' ),
+        file_exists( $path ) ? (string) filemtime( $path ) : wp_get_theme()->get( 'Version' ),
+        true
+    );
+}
+add_action( 'admin_enqueue_scripts', 'asbc_stream_admin_assets' );
+
+/**
+ * Salvar rascunho e publicar são operações independentes.
+ * O link público só é alterado em "publicar".
+ */
+function asbc_stream_save_handler() {
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_die( esc_html__( 'Acesso não autorizado.', 'asbc-theme' ), '', array( 'response' => 403 ) );
+    }
+
+    check_admin_referer( 'asbc_stream_save', 'asbc_stream_nonce' );
+
+    $operation = isset( $_POST['asbc_stream_operation'] )
+        ? sanitize_key( wp_unslash( $_POST['asbc_stream_operation'] ) ) : '';
+
+    if ( ! in_array( $operation, array( 'draft', 'publish' ), true ) ) {
+        wp_die( esc_html__( 'Operação inválida.', 'asbc-theme' ), '', array( 'response' => 400 ) );
+    }
+
+    $input = isset( $_POST['asbc_stream_settings'] )
+        ? wp_unslash( $_POST['asbc_stream_settings'] ) : array();
+    $settings = asbc_validate_stream_settings( $input );
+
+    if ( is_wp_error( $settings ) ) {
+        wp_die( esc_html( $settings->get_error_message() ), '', array( 'response' => 400 ) );
+    }
+
+    if ( 'publish' === $operation ) {
+        if ( '' === $settings['primary'] ) {
+            wp_die( esc_html__( 'Para publicar, informe pelo menos a transmissão principal.', 'asbc-theme' ), '', array( 'response' => 400 ) );
+        }
+        update_option( 'asbc_stream_settings', $settings, false );
+        delete_option( 'asbc_stream_draft_settings' );
+    } else {
+        update_option( 'asbc_stream_draft_settings', $settings, false );
+    }
+
+    wp_safe_redirect(
+        add_query_arg(
+            array(
+                'page'       => 'asbc-stream-settings',
+                'asbc_saved' => $operation,
+            ),
+            admin_url( 'themes.php' )
+        )
+    );
+    exit;
+}
+add_action( 'admin_post_asbc_stream_save', 'asbc_stream_save_handler' );
+
 function asbc_stream_settings_page() {
     if ( ! current_user_can( 'manage_options' ) ) {
         return;
     }
+
+    $active = asbc_stream_settings();
+    $draft  = get_option( 'asbc_stream_draft_settings', false );
+    $values = is_array( $draft ) ? wp_parse_args( $draft, $active ) : $active;
+    $notice = isset( $_GET['asbc_saved'] ) ? sanitize_key( wp_unslash( $_GET['asbc_saved'] ) ) : '';
     ?>
     <div class="wrap">
-        <h1><?php esc_html_e( 'TV ASBC — Transmissão ao vivo', 'asbc-theme' ); ?></h1>
-        <p><?php esc_html_e( 'Estes links são de reprodução pública, não as entradas RTMP/SRT do servidor. Se usar o BNTV Play, configure o endereço público HTTPS do Gateway/CDN.', 'asbc-theme' ); ?></p>
-        <?php settings_errors( 'asbc_stream_settings' ); ?>
-        <form method="post" action="options.php">
-            <?php settings_fields( 'asbc_stream_group' ); ?>
-            <?php do_settings_sections( 'asbc-stream-settings' ); ?>
-            <?php submit_button( __( 'Salvar transmissão', 'asbc-theme' ) ); ?>
+        <h1><?php esc_html_e( 'TV ASBC — Testar HLS antes de publicar', 'asbc-theme' ); ?></h1>
+        <p><?php esc_html_e( 'Teste os endereços no seu navegador. O link que está no ar não muda até você clicar em "Publicar transmissão".', 'asbc-theme' ); ?></p>
+        <?php if ( 'draft' === $notice ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Rascunho salvo. A transmissão pública não foi alterada.', 'asbc-theme' ); ?></p></div>
+        <?php elseif ( 'publish' === $notice ) : ?>
+            <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Endereços publicados. Atualize a página inicial para verificar.', 'asbc-theme' ); ?></p></div>
+        <?php endif; ?>
+        <div class="notice notice-info inline">
+            <p><strong><?php esc_html_e( 'Atualmente no ar:', 'asbc-theme' ); ?></strong>
+            <code><?php echo esc_html( $active['primary'] ); ?></code></p>
+            <?php if ( ! empty( $active['backup'] ) ) : ?>
+                <p><?php esc_html_e( 'Reserva atual:', 'asbc-theme' ); ?>
+                    <code><?php echo esc_html( $active['backup'] ); ?></code></p>
+            <?php endif; ?>
+        </div>
+
+        <?php if ( has_filter( 'asbc_stream_sources' ) ) : ?>
+            <div class="notice notice-warning inline"><p>
+                <?php esc_html_e( 'Atenção: um plugin está alterando os links do tema pelo filtro asbc_stream_sources. O link publicado nesta tela poderá não ser o que o visitante recebe. Revise a integração com o plugin ASBC.', 'asbc-theme' ); ?>
+            </p></div>
+        <?php endif; ?>
+
+        <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="asbc-stream-form" style="max-width:850px">
+            <input type="hidden" name="action" value="asbc_stream_save">
+            <?php wp_nonce_field( 'asbc_stream_save', 'asbc_stream_nonce' ); ?>
+
+            <h2><?php esc_html_e( '1. Informe os links que deseja testar', 'asbc-theme' ); ?></h2>
+            <table class="form-table" role="presentation">
+                <tbody>
+                <tr>
+                    <th scope="row"><label for="asbc_stream_primary"><?php esc_html_e( 'Link principal HLS', 'asbc-theme' ); ?></label></th>
+                    <td><input type="url" id="asbc_stream_primary" name="asbc_stream_settings[primary]"
+                        value="<?php echo esc_attr( $values['primary'] ); ?>" class="large-text code"
+                        placeholder="https://cdn.exemplo.com/live/asbc/master.m3u8"
+                        maxlength="2048" autocomplete="off">
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="asbc_stream_backup"><?php esc_html_e( 'Link reserva HLS', 'asbc-theme' ); ?></label></th>
+                    <td><input type="url" id="asbc_stream_backup" name="asbc_stream_settings[backup]"
+                        value="<?php echo esc_attr( $values['backup'] ); ?>" class="large-text code"
+                        placeholder="https://cdn2.exemplo.com/live/asbc/master.m3u8"
+                        maxlength="2048" autocomplete="off">
+                        <p class="description"><?php esc_html_e( 'Opcional. Ambos os endereços devem ser playlists HLS acessíveis pelo público.', 'asbc-theme' ); ?></p>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+
+            <h2><?php esc_html_e( '2. Prévia privada — nenhum link é publicado neste teste', 'asbc-theme' ); ?></h2>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px">
+                <label for="asbc-preview-source"><?php esc_html_e( 'Testar:', 'asbc-theme' ); ?></label>
+                <select id="asbc-preview-source">
+                    <option value="primary"><?php esc_html_e( 'Principal', 'asbc-theme' ); ?></option>
+                    <option value="backup"><?php esc_html_e( 'Reserva', 'asbc-theme' ); ?></option>
+                </select>
+                <button type="button" id="asbc-preview-start" class="button button-secondary">
+                    <?php esc_html_e( 'Testar HLS', 'asbc-theme' ); ?>
+                </button>
+                <button type="button" id="asbc-preview-stop" class="button">
+                    <?php esc_html_e( 'Parar teste', 'asbc-theme' ); ?>
+                </button>
+            </div>
+            <video id="asbc-preview-video" controls muted playsinline preload="none"
+                style="width:100%;max-width:800px;aspect-ratio:16/9;background:#111;border-radius:8px"></video>
+            <p id="asbc-preview-status" role="status" aria-live="polite">
+                <?php esc_html_e( 'Clique em Testar HLS para verificar a reprodução, sem modificar o site.', 'asbc-theme' ); ?>
+            </p>
+            <p class="description"><?php esc_html_e( 'A prévia confirma reprodução somente neste navegador e neste momento. O servidor deve oferecer HTTPS, CORS, playlists e segmentos válidos.', 'asbc-theme' ); ?></p>
+
+            <h2><?php esc_html_e( '3. Salve ou publique', 'asbc-theme' ); ?></h2>
+            <p><?php esc_html_e( 'Salvar rascunho mantém a transmissão atual no ar. Publicar transmissão altera os links usados pelo tema.', 'asbc-theme' ); ?></p>
+            <button type="submit" class="button button-secondary"
+                name="asbc_stream_operation" value="draft">
+                <?php esc_html_e( 'Salvar rascunho', 'asbc-theme' ); ?>
+            </button>
+            <button type="submit" class="button button-primary"
+                name="asbc_stream_operation" value="publish" id="asbc-publish-stream">
+                <?php esc_html_e( 'Publicar transmissão', 'asbc-theme' ); ?>
+            </button>
         </form>
-        <p><strong><?php esc_html_e( 'Dica:', 'asbc-theme' ); ?></strong>
-            <?php esc_html_e( 'Depois de salvar, atualize a página inicial e abra o console do navegador (F12) se o vídeo ainda falhar. Links HTTP podem ser bloqueados em páginas HTTPS; o servidor HLS também precisa permitir CORS.', 'asbc-theme' ); ?>
-        </p>
     </div>
     <?php
 }
