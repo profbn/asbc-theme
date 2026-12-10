@@ -20,9 +20,20 @@ Tema clássico do WordPress para o site TV ASBC, com transmissão ao vivo, publi
 
 ## Transmissão ao vivo
 
-A página inicial usa `front-page.php` e `assets/js/live-player.js`. O player mantém os dois endereços HLS já existentes no tema, alternando para o reserva em caso de erro fatal. Há um botão **Tentar novamente**.
+A página inicial usa `front-page.php` e `assets/js/live-player.js`. Os endereços principal e reserva podem ser configurados no painel **Aparência > Transmissão ASBC**, sem editar PHP. Os URLs antigos são somente valores iniciais. O player tenta a reserva em falhas fatais e dispõe do botão **Tentar novamente**.
 
-Para alterar os endereços sem editar o tema, um plugin personalizado pode utilizar o filtro `asbc_stream_sources`:
+### Testar o HLS antes de colocar no ar
+
+1. Entre no WordPress como administrador e abra **Aparência > Transmissão ASBC**.
+2. Cole o endereço **principal** (e, opcionalmente, o **reserva**) na área de edição.
+3. Selecione **Principal** ou **Reserva** e clique em **Testar HLS**. Observe o vídeo e o status; o teste é **privado, no navegador do administrador** e não altera o link visto pelo público.
+4. Se ainda não quiser publicar, clique em **Salvar rascunho**. O endereço ativo continuará o mesmo após salvar.
+5. Quando conferir imagem/áudio, clique em **Publicar transmissão** e confirme. **Só essa operação altera os links publicados pelo tema.**
+6. Abra a página inicial em uma janela anônima para validar o resultado e limpe eventuais caches.
+
+**Importante:** a prévia confirma reprodução naquele navegador e naquele momento; não certifica estabilidade contínua. Para HLS, é necessário que playlists, segmentos, TLS/HTTPS, CORS e codecs estejam corretos. **O tema não recebe RTMP, RTSP ou SRT diretamente**: configure uma URL HLS pública fornecida pela infraestrutura de streaming. Consulte [o diagnóstico de vídeo](docs/TESTAR-PLAYER.md).
+
+Opcionalmente, um plugin personalizado também pode substituir os endereços por meio do filtro `asbc_stream_sources`:
 
 ```php
 add_filter( 'asbc_stream_sources', function ( $streams ) {

@@ -743,3 +743,19 @@ select:focus-visible {
         display: block;
     }
 }
+
+
+/* Acesso rápido para administradores na página inicial da emissora. */
+.asbc-stream-admin-hint {
+    margin: 10px 0 0;
+    font-size: .9rem;
+    color: var(--text-muted);
+}
+.asbc-stream-admin-hint a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.asbc-stream-admin-hint a:hover,
+.asbc-stream-admin-hint a:focus-visible {
+    color: var(--border-red);
+}
